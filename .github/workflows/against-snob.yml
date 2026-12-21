@@ -1,0 +1,56 @@
+name: Against snob
+
+on:
+  pull_request:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+    inputs:
+      snob-ref:
+        description: The branch, tag or commit of dennisgr7/snob to check the skills against
+        default: dev
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+
+jobs:
+  skills:
+    name: The skills name snob's tools and commands
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: snob-plugins
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: dennisgr7/snob
+          ref: ${{ inputs.snob-ref || 'dev' }}
+          path: snob
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: snob
+          shared-key: against-snob
+      - name: snob at this ref reads the skills from here
+        working-directory: snob
+        run: |
+          grep -q SNOB_TEST_PLUGINS crates/snob-cli/tests/skills.rs || {
+            echo "::error::snob at this ref does not read SNOB_TEST_PLUGINS: its skills test would not look here"
+            exit 1
+          }
+      - name: snob's skills test, on this checkout
+        working-directory: snob
+        env:
+          SNOB_TEST_PLUGINS: ${{ github.workspace }}/snob-plugins
+        run: cargo test -p snob-cli --locked --test skills -- --nocapture
